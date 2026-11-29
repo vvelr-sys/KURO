@@ -8,7 +8,7 @@
 -- ############################################################
 --
 -- KURO POS — Seed ข้อมูลจำลองการใช้งาน (Demo Data) v1.8
--- ลำดับการรัน: migrations/002_v18_fixes.sql → สร้างบัญชี (seed_profiles.sql หรือ scripts/seed-users.mjs) → seed_master.sql → seed_demo.sql (ไฟล์นี้)
+-- ลำดับการรัน: migrations/002 → … → 008 → สร้างบัญชี (seed_profiles.sql หรือ scripts/seed-users.mjs) → seed_master.sql → seed_demo.sql (ไฟล์นี้)
 -- รีเซ็ตข้อมูลเมื่อทดสอบจนเละ: รันไฟล์นี้ซ้ำได้ทันที (ทั้งไฟล์อยู่ใน Transaction เดียว
 --   ถ้าผิดพลาดตรงไหนจะ ROLLBACK ทั้งหมด ข้อมูลเดิมไม่เสีย)
 --
@@ -32,6 +32,12 @@ DO $$
 DECLARE
     v_role user_role;
 BEGIN
+    -- migration 003 ต้องรันแล้ว (คิวแยกผู้ใหญ่/เด็ก)
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_schema = 'public' AND table_name = 'queues' AND column_name = 'adult_count') THEN
+        RAISE EXCEPTION 'ยังไม่ได้รัน "supabase/migrations/003_queue_guests_tax_invoice.sql" — รันก่อนแล้วค่อยรันไฟล์นี้ใหม่';
+    END IF;
+
     FOREACH v_role IN ARRAY ARRAY['admin', 'manager', 'cashier', 'staff', 'kitchen']::user_role[] LOOP
         IF NOT EXISTS (SELECT 1 FROM profiles WHERE role = v_role) THEN
             RAISE EXCEPTION 'ไม่พบผู้ใช้ตำแหน่ง "%" ในตาราง profiles — ต้องสร้างบัญชีทดสอบก่อน (supabase/seed_profiles.sql หรือ node scripts/seed-users.mjs ดู docs/SEED.md ข้อ 2) แล้วค่อยรันไฟล์นี้ใหม่', v_role;
@@ -314,10 +320,11 @@ END $$;
 -- ขั้นที่ 5: คิวหน้าร้าน 3 รายการ (waiting / called / seated)
 --   เลขคิว: A = โต๊ะเล็ก (1-2), B = กลาง (3-4), C = ใหญ่ (5+)
 -- ============================================================
-INSERT INTO queues (id, queue_number, guest_count, table_size, status, phone_number, called_at, seated_at, created_at) VALUES
-    ('a1000000-0000-4000-8000-000000000001', 'B01', 3, 'medium', 'seated',  NULL,         now() - interval '5 minutes', now(), now() - interval '30 minutes'),
-    ('a1000000-0000-4000-8000-000000000002', 'A01', 2, 'small',  'called',  NULL,         now() - interval '2 minutes', NULL,  now() - interval '20 minutes'),
-    ('a1000000-0000-4000-8000-000000000003', 'C01', 6, 'large',  'waiting', '0800000000', NULL,                         NULL,  now() - interval '8 minutes')
+--   B001 = ผู้ใหญ่ 2 เด็ก 1 ตรงกับ Session A (T01) ที่เปิดจากคิวนี้ (เลขคิว 3 หลักตาม migration 006)
+INSERT INTO queues (id, queue_number, guest_count, adult_count, child_count, table_size, status, phone_number, called_at, seated_at, created_at) VALUES
+    ('a1000000-0000-4000-8000-000000000001', 'B001', 3, 2, 1, 'medium', 'seated',  NULL,         now() - interval '5 minutes', now(), now() - interval '30 minutes'),
+    ('a1000000-0000-4000-8000-000000000002', 'A001', 2, 2, 0, 'small',  'called',  NULL,         now() - interval '2 minutes', NULL,  now() - interval '20 minutes'),
+    ('a1000000-0000-4000-8000-000000000003', 'C001', 6, 4, 2, 'large',  'waiting', '0800000000', NULL,                         NULL,  now() - interval '8 minutes')
 ON CONFLICT (id) DO NOTHING;
 
 -- ============================================================
@@ -400,7 +407,7 @@ FROM (VALUES
     ('a5000000-0000-4000-8000-000000000007', 'a4000000-0000-4000-8000-000000000003', '50000000-0000-4000-8000-000000000007', 1),  -- เห็ดเข็มทอง
     -- B รอบ 2 (รอนาน 20 นาที — ทดสอบสีเตือน KDS)
     ('a5000000-0000-4000-8000-000000000008', 'a4000000-0000-4000-8000-000000000004', '50000000-0000-4000-8000-000000000004', 2),  -- กุ้ง → cooking
-    ('a5000000-0000-4000-8000-000000000009', 'a4000000-0000-4000-8000-000000000004', '50000000-0000-4000-8000-000000000003', 2),  -- หมูสามชั้นย่าง → cooking → cancelled (คืนสต็อก)
+    ('a5000000-0000-4000-8000-000000000009', 'a4000000-0000-4000-8000-000000000004', '50000000-0000-4000-8000-000000000003', 2),  -- หมูสามชั้น → cooking → cancelled (คืนสต็อก)
     ('a5000000-0000-4000-8000-000000000010', 'a4000000-0000-4000-8000-000000000004', '50000000-0000-4000-8000-000000000006', 1),  -- ผักรวม → pending
     ('a5000000-0000-4000-8000-000000000011', 'a4000000-0000-4000-8000-000000000004', '50000000-0000-4000-8000-000000000009', 2),  -- ลูกชิ้นหมู → cooking
     -- A รอบ 1 (ทั้งหมด → served)
@@ -408,9 +415,9 @@ FROM (VALUES
     ('a5000000-0000-4000-8000-000000000013', 'a4000000-0000-4000-8000-000000000001', '50000000-0000-4000-8000-000000000002', 1),  -- เนื้อวัว + น้ำจิ้มงา
     ('a5000000-0000-4000-8000-000000000014', 'a4000000-0000-4000-8000-000000000001', '50000000-0000-4000-8000-000000000006', 1),  -- ผักรวม
     -- A รอบ 2
-    ('a5000000-0000-4000-8000-000000000015', 'a4000000-0000-4000-8000-000000000002', '50000000-0000-4000-8000-000000000003', 1),  -- หมูสามชั้นย่าง + เผ็ดน้อย → cooking
+    ('a5000000-0000-4000-8000-000000000015', 'a4000000-0000-4000-8000-000000000002', '50000000-0000-4000-8000-000000000003', 1),  -- หมูสามชั้น + เผ็ดน้อย → cooking
     ('a5000000-0000-4000-8000-000000000016', 'a4000000-0000-4000-8000-000000000002', '50000000-0000-4000-8000-000000000009', 1),  -- ลูกชิ้นหมู → pending
-    ('a5000000-0000-4000-8000-000000000017', 'a4000000-0000-4000-8000-000000000002', '50000000-0000-4000-8000-000000000010', 2),  -- เต้าหู้ปลาทอด → pending (ครัวร้อน)
+    ('a5000000-0000-4000-8000-000000000017', 'a4000000-0000-4000-8000-000000000002', '50000000-0000-4000-8000-000000000010', 2),  -- เต้าหู้ปลา → pending (ครัวร้อน)
     ('a5000000-0000-4000-8000-000000000018', 'a4000000-0000-4000-8000-000000000002', '50000000-0000-4000-8000-000000000004', 1)   -- กุ้ง → cancelled จาก pending
 ) AS item(id, order_id, menu_item_id, quantity)
 JOIN menu_items AS menu ON menu.id = item.menu_item_id::uuid
@@ -445,7 +452,7 @@ WHERE id IN ('a5000000-0000-4000-8000-000000000008',
              'a5000000-0000-4000-8000-000000000011')
   AND status = 'pending';
 
--- B รอบ 2: ครัวยกเลิกหมูสามชั้นย่างที่กำลังทำ (FR-048) → คืนสต็อกตาม BOM เป็น cancel_return
+-- B รอบ 2: ครัวยกเลิกหมูสามชั้นที่กำลังทำ (FR-048) → คืนสต็อกตาม BOM เป็น cancel_return
 -- ถ้ายังไม่ได้รัน migration 002 (ไม่มี Trigger คืนสต็อก) จะบันทึกการคืนสต็อกเองตรงนี้
 DO $$
 DECLARE
@@ -465,7 +472,7 @@ BEGIN
     RETURNING * INTO v_item;
 
     IF NOT FOUND THEN
-        RAISE EXCEPTION 'ไม่พบรายการหมูสามชั้นย่างของโต๊ะ T02 ในสถานะ cooking — ยกเลิกเพื่อคืนสต็อกไม่ได้';
+        RAISE EXCEPTION 'ไม่พบรายการหมูสามชั้นของโต๊ะ T02 ในสถานะ cooking — ยกเลิกเพื่อคืนสต็อกไม่ได้';
     END IF;
 
     -- ถ้ารัน migration 002 แล้ว Trigger fn_return_stock_on_cancel จะคืนสต็อกให้เอง
@@ -497,7 +504,7 @@ END $$;
 UPDATE order_items SET status = 'cooking' WHERE order_id = 'a4000000-0000-4000-8000-000000000001' AND status = 'pending';
 UPDATE order_items SET status = 'served'  WHERE order_id = 'a4000000-0000-4000-8000-000000000001' AND status = 'cooking';
 
--- A รอบ 2: หมูสามชั้นย่าง → cooking
+-- A รอบ 2: หมูสามชั้น → cooking
 UPDATE order_items SET status = 'cooking' WHERE id = 'a5000000-0000-4000-8000-000000000015' AND status = 'pending';
 
 -- A รอบ 2: Staff ยกเลิกกุ้งที่ยัง pending (FR-047 ยังไม่ตัดสต็อก ไม่ต้องคืน)
@@ -653,7 +660,7 @@ FROM (VALUES
      NULL, now()),
     ('ae000000-0000-4000-8000-000000000003', 'kitchen', 'CANCEL_ORDER_ITEM', 'order_items',
      'a5000000-0000-4000-8000-000000000009',
-     '{"status": "cooking", "menu": "หมูสามชั้นย่าง", "quantity": 2}'::jsonb,
+     '{"status": "cooking", "menu": "หมูสามชั้น", "quantity": 2}'::jsonb,
      '{"status": "cancelled", "stock_returned": true}'::jsonb,
      'ลูกค้าขอเปลี่ยนเมนู (ครัวยกเลิกระหว่างทำ)', now() - interval '15 minutes'),
     ('ae000000-0000-4000-8000-000000000004', 'staff', 'CANCEL_ORDER_ITEM', 'order_items',

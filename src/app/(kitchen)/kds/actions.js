@@ -2,6 +2,12 @@
 
 import { createClient } from '@/lib/supabase/server';
 import { revalidatePath } from 'next/cache';
+import { toDisplayError } from '@/lib/action-helpers';
+import { checkActionRole } from '@/lib/auth';
+import { ROUTE_PERMISSIONS } from '@/lib/constants';
+
+// ตำแหน่งที่ใช้จอครัวได้ (kitchen, manager, admin) — ตรวจทุก Action เพราะ Action ถูกเรียกตรงผ่าน POST ได้
+const KITCHEN_ROLES = ROUTE_PERMISSIONS['/kds'];
 
 /**
  * ดึงรายการออเดอร์ทั้งหมดสำหรับแสดงบนจอครัว KDS
@@ -11,6 +17,9 @@ import { revalidatePath } from 'next/cache';
  * @returns {Promise<{ orders: Array, error: string|null }>}
  */
 export async function getKitchenOrders(selectedStation = null) {
+  const { error: roleError } = await checkActionRole(KITCHEN_ROLES);
+  if (roleError) return { orders: [], error: roleError };
+
   try {
     const supabase = await createClient();
 
@@ -27,7 +36,11 @@ export async function getKitchenOrders(selectedStation = null) {
         created_at,
         menu_items!inner (
           name,
-          kitchen_station
+          kitchen_station,
+          image_url
+        ),
+        order_item_options (
+          menu_item_options ( option_group_name, option_name )
         ),
         orders!inner (
           id,
@@ -56,7 +69,7 @@ export async function getKitchenOrders(selectedStation = null) {
 
     if (error) {
       console.error('เกิดข้อผิดพลาดในการดึงข้อมูล:', error.message);
-      return { orders: [], error: error.message };
+      return { orders: [], error: toDisplayError(error, 'kds load') };
     }
 
     if (!rawItems || rawItems.length === 0) {
@@ -102,6 +115,11 @@ export async function getKitchenOrders(selectedStation = null) {
         cancel_reason: item.cancelled_reason,
         created_at: item.created_at,
         station: item.menu_items?.kitchen_station,
+        image_url: item.menu_items?.image_url ?? null,
+        // ตัวเลือกที่ลูกค้าเลือก เช่น ["เผ็ดน้อย"] (ต้องรัน migration 027 — ไม่งั้นได้รายการว่าง)
+        options: (item.order_item_options ?? [])
+          .map((chosen) => chosen.menu_item_options?.option_name)
+          .filter(Boolean),
       });
     }
 
@@ -113,7 +131,7 @@ export async function getKitchenOrders(selectedStation = null) {
     return { orders: activeOrders, error: null };
   } catch (err) {
     console.error('เกิดข้อผิดพลาด:', err.message);
-    return { orders: [], error: err.message };
+    return { orders: [], error: toDisplayError(err, 'kds load') };
   }
 }
 
@@ -137,8 +155,10 @@ const ALLOWED_TRANSITIONS = {
  */
 export async function updateOrderItemStatus(itemId, newStatus, cancelReason = null) {
   try {
+    const { staff, error: roleError } = await checkActionRole(KITCHEN_ROLES);
+    if (roleError) return { success: false, error: roleError };
+
     const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
 
     const { data: currentItem, error: fetchError } = await supabase
       .from('order_items')
@@ -167,7 +187,7 @@ export async function updateOrderItemStatus(itemId, newStatus, cancelReason = nu
       }
       updatePayload.cancelled_reason = reason;
       updatePayload.cancelled_at = new Date().toISOString();
-      updatePayload.cancelled_by = user?.id ?? null;
+      updatePayload.cancelled_by = staff.id;
     }
 
     // อัปเดตแบบมีเงื่อนไขสถานะเดิม กันกรณีมีคนกดพร้อมกันหลายจอ
@@ -180,7 +200,7 @@ export async function updateOrderItemStatus(itemId, newStatus, cancelReason = nu
 
     if (error) {
       console.error('ไม่สามารถอัปเดตสถานะอาหารได้:', error.message);
-      return { success: false, error: error.message };
+      return { success: false, error: toDisplayError(error, 'kds update') };
     }
     if (!updated || updated.length === 0) {
       return { success: false, error: 'รายการนี้ถูกเปลี่ยนสถานะไปแล้ว กรุณารีเฟรช' };
@@ -189,7 +209,7 @@ export async function updateOrderItemStatus(itemId, newStatus, cancelReason = nu
     if (newStatus === 'cancelled') {
       // Audit Log: CANCEL_ORDER_ITEM (audit_matrix.md)
       const { error: auditError } = await supabase.from('audit_logs').insert({
-        actor_id: user?.id ?? null,
+        actor_id: staff.id,
         action: 'CANCEL_ORDER_ITEM',
         target_entity: 'order_items',
         target_id: itemId,
@@ -210,7 +230,7 @@ export async function updateOrderItemStatus(itemId, newStatus, cancelReason = nu
     return { success: true, error: null };
   } catch (err) {
     console.error('เกิดข้อผิดพลาด:', err.message);
-    return { success: false, error: err.message };
+    return { success: false, error: toDisplayError(err, 'kds update') };
   }
 }
 
@@ -219,8 +239,17 @@ export async function updateOrderItemStatus(itemId, newStatus, cancelReason = nu
  * จานที่ยัง pending จะผ่าน cooking ก่อนเพื่อให้ตัดสต็อกตาม BOM แล้วจึงเป็น served
  *
  * @param {string} orderId - รหัสบิลออเดอร์
+ * @param {string[]} itemIds - รายการที่เห็นบนการ์ด (ทำเสร็จเฉพาะรายการเหล่านี้)
  */
-export async function markAllServed(orderId) {
+export async function markAllServed(orderId, itemIds) {
+  const { error: roleError } = await checkActionRole(KITCHEN_ROLES);
+  if (roleError) return { success: false, error: roleError };
+
+  // ทำเสร็จเฉพาะรายการที่เห็นบนการ์ด (ตอนกรองสถานี การ์ดแสดงแค่ของสถานีนั้น
+  // ห้ามไปเสิร์ฟ/ตัดสต็อกรายการของสถานีอื่นในบิลเดียวกันที่ยังไม่ได้ทำ)
+  const targetIds = Array.isArray(itemIds) ? itemIds.filter((id) => typeof id === 'string' && id) : [];
+  if (targetIds.length === 0) return { success: false, error: 'ไม่มีรายการที่ต้องทำในบิลนี้' };
+
   try {
     const supabase = await createClient();
 
@@ -229,11 +258,12 @@ export async function markAllServed(orderId) {
       .from('order_items')
       .update({ status: 'cooking' })
       .eq('order_id', orderId)
+      .in('id', targetIds)
       .eq('status', 'pending');
 
     if (cookingError) {
       console.error('ตัดสต็อกไม่สำเร็จ:', cookingError.message);
-      return { success: false, error: cookingError.message };
+      return { success: false, error: toDisplayError(cookingError, 'kds mark all') };
     }
 
     // 2. cooking -> served
@@ -241,17 +271,18 @@ export async function markAllServed(orderId) {
       .from('order_items')
       .update({ status: 'served' })
       .eq('order_id', orderId)
+      .in('id', targetIds)
       .eq('status', 'cooking');
 
     if (error) {
       console.error('ไม่สามารถทำเสร็จทั้งหมดได้:', error.message);
-      return { success: false, error: error.message };
+      return { success: false, error: toDisplayError(error, 'kds update') };
     }
 
     revalidatePath('/kds');
     return { success: true, error: null };
   } catch (err) {
     console.error('เกิดข้อผิดพลาด:', err.message);
-    return { success: false, error: err.message };
+    return { success: false, error: toDisplayError(err, 'kds update') };
   }
 }

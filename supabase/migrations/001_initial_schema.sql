@@ -834,8 +834,6 @@ CREATE POLICY "staff_manage_leftover" ON leftover_records FOR ALL USING (fn_my_r
 CREATE POLICY "kitchen_read_orders" ON orders FOR SELECT USING (true);
 CREATE POLICY "kitchen_read_items" ON order_items FOR SELECT USING (true);
 CREATE POLICY "kitchen_update_items" ON order_items FOR UPDATE USING (fn_my_role() IN ('admin', 'manager', 'kitchen', 'staff'));
-CREATE POLICY "kitchen_read_menu_items" ON menu_items FOR SELECT USING (fn_my_role() IN ('admin', 'manager', 'kitchen', 'cashier', 'staff'));
-CREATE POLICY "kitchen_update_menu_override" ON menu_items FOR UPDATE USING (fn_my_role() IN ('admin', 'manager', 'kitchen'));
 
 -- 6. Cashier Operations
 CREATE POLICY "cashier_manage_bills" ON bills FOR ALL USING (fn_my_role() IN ('admin', 'manager', 'cashier'));
@@ -870,21 +868,6 @@ ALTER PUBLICATION supabase_realtime ADD TABLE menu_items;
 ALTER PUBLICATION supabase_realtime ADD TABLE queues;
 ALTER PUBLICATION supabase_realtime ADD TABLE service_requests;
 
--- ============================================================  
--- SECTION 7: TABLE PERMISSIONS (GRANT TO ANON & AUTHENTICATED)
--- ปลดล็อกสิทธิ์พื้นฐานให้กับ anon และ authenticated ทุกตาราง
--- ============================================================
-GRANT USAGE ON SCHEMA public TO anon, authenticated;
-
-GRANT ALL ON ALL TABLES IN SCHEMA public TO anon, authenticated, service_role;
-GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated, service_role;
-GRANT ALL ON ALL ROUTINES IN SCHEMA public TO anon, authenticated, service_role;
-
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO anon, authenticated, service_role;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON ROUTINES TO anon, authenticated, service_role;
-
 -- ============================================================
 -- END OF MIGRATION SCRIPT v1.8
 -- ============================================================
-    
