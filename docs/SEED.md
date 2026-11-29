@@ -34,6 +34,7 @@
 | [`supabase/migrations/031_customer_service_requests.sql`](../supabase/migrations/031_customer_service_requests.sql) | หน้าเรียกพนักงานลูกค้า: ปิด RLS ที่ให้ anon เขียน/อ่าน `service_requests` ตรง, `fn_customer_get_service_requests` / `fn_customer_create_service_request` (กันกดซ้ำ: ประเภทเดิมที่ยังไม่เสร็จไม่สร้างใหม่) | ✅ รันซ้ำได้ ไม่แก้ข้อมูล |
 | [`supabase/migrations/032_customer_queue_view.sql`](../supabase/migrations/032_customer_queue_view.sql) | หน้าดูคิวลูกค้า: ปิด RLS ที่ให้ anon อ่าน `queues` ทุกแถว (รวมเบอร์โทร), `fn_customer_get_queue` คืนบัตรคิว + คิวก่อนหน้า + คิวที่กำลังเรียก (ไม่มีเบอร์โทร) | ✅ รันซ้ำได้ ไม่แก้ข้อมูล |
 | [`supabase/migrations/033_remove_order_limit.sql`](../supabase/migrations/033_remove_order_limit.sql) | ตัดระบบจำกัดจำนวนสั่ง: ลบคอลัมน์ `menu_items.max_quantity_per_order` | ✅ รันซ้ำได้ |
+| [`supabase/migrations/034_ingredient_piece_weight.sql`](../supabase/migrations/034_ingredient_piece_weight.sql) | วัตถุดิบหยิบเป็นชิ้น: `ingredients.piece_unit` / `grams_per_piece`, `menu_ingredients.piece_count` + trigger แปลงชิ้นเป็นกรัม | ✅ รันซ้ำได้ · **ต้องรันก่อน seed_master.sql** |
 | [`supabase/rename_menus_match_ingredients.sql`](../supabase/rename_menus_match_ingredients.sql) | เปลี่ยนชื่อเมนู 4 รายการให้ตรงกับชื่อวัตถุดิบ (หมูสามชั้น, เต้าหู้ปลา, เกี๊ยวกุ้ง, เนื้อวากิว) | ✅ รันครั้งเดียวพอ รันซ้ำได้ ไม่ลบข้อมูล — ฐานข้อมูลที่รัน seed_master.sql ใหม่แล้วไม่ต้องรัน |
 | [`supabase/seed_kitchen_test.sql`](../supabase/seed_kitchen_test.sql) | ข้อมูลทดสอบจอครัว: ออเดอร์ "รอทำ" 3 ใบ (สั่ง 1 / 10 / 18 นาทีที่แล้ว) ถ้าไม่มีโต๊ะที่มีลูกค้าจะเปิดรอบทดสอบให้ 3 โต๊ะ | ✅ เพิ่มอย่างเดียว ไม่ลบของเดิม ไม่ตัดสต็อก · ลบได้ด้วย `DELETE FROM orders WHERE order_number LIKE 'TEST-%'` |
 | [`supabase/seed_master.sql`](../supabase/seed_master.sql) | ข้อมูลหลัก: ตั้งค่า VAT/ค่าปรับ, แพ็กเกจ, โต๊ะ T01-T08, หมวด, วัตถุดิบ, เมนู, ตัวเลือก, BOM, อัตราใช้ต่อหัว | ✅ รันซ้ำ = รีเซ็ตข้อมูลหลักกลับค่าตั้งต้น (ยกเว้นสถานะโต๊ะ) |
@@ -45,7 +46,7 @@
 
 | ลำดับ | ทำอะไร | ที่ไหน |
 |:---:|---|---|
-| 0 | `supabase/migrations/002_v18_fixes.sql` → `003_queue_guests_tax_invoice.sql` → `004_protect_profiles.sql` → `005_table_session_functions.sql` → `006_queue_functions.sql` → `007_billing_functions.sql` → `008_settings_receipt_messages.sql` → `020_kitchen_cancel_return_and_audit.sql` → `021_fix_cancel_return_actor.sql` → `022_staff_stock_counting.sql` → `023_kitchen_read_sessions.sql` → `024_inventory_reports_audit.sql` → `025_menu_packages_staff.sql` → `026_ingredient_images.sql` → `027_staff_read_order_options.sql` → `028_fix_permissions_review.sql` → `029_customer_ordering.sql` → `030_customer_order_status.sql` → `031_customer_service_requests.sql` → `032_customer_queue_view.sql` → `033_remove_order_limit.sql` (แก้ schema ครั้งเดียว หลัง `001_initial_schema.sql`) | SQL Editor |
+| 0 | `supabase/migrations/002_v18_fixes.sql` → `003_queue_guests_tax_invoice.sql` → `004_protect_profiles.sql` → `005_table_session_functions.sql` → `006_queue_functions.sql` → `007_billing_functions.sql` → `008_settings_receipt_messages.sql` → `020_kitchen_cancel_return_and_audit.sql` → `021_fix_cancel_return_actor.sql` → `022_staff_stock_counting.sql` → `023_kitchen_read_sessions.sql` → `024_inventory_reports_audit.sql` → `025_menu_packages_staff.sql` → `026_ingredient_images.sql` → `027_staff_read_order_options.sql` → `028_fix_permissions_review.sql` → `029_customer_ordering.sql` → `030_customer_order_status.sql` → `031_customer_service_requests.sql` → `032_customer_queue_view.sql` → `033_remove_order_limit.sql` → `034_ingredient_piece_weight.sql` (แก้ schema ครั้งเดียว หลัง `001_initial_schema.sql`) | SQL Editor |
 | 1 | สร้างบัญชีทดสอบ 5 ตำแหน่ง — เลือก **วิธี A** หรือ **วิธี B** ด้านล่าง | Dashboard / Terminal |
 | 2 | `supabase/seed_master.sql` | SQL Editor |
 | 3 | `supabase/seed_demo.sql` (เฉพาะฐานข้อมูลพัฒนา/ทดสอบ) | SQL Editor |
@@ -102,7 +103,7 @@ node scripts/seed-users.mjs
 | Session (active/billed/closed) | `2 / 1 / 15` |
 | order_items (pending/cooking/served/cancelled) | `3 / 3 / 66 / 2` |
 | บิล T03 | `1654.00 / VAT 108.21 / unpaid` |
-| วัตถุดิบต่ำกว่าเกณฑ์ | `ผักบุ้ง 0/1000 g, กุ้งขาว 76/100 ตัว` |
+| วัตถุดิบต่ำกว่าเกณฑ์ | `ผักบุ้ง 0/1 kg, กุ้งขาว 1.9/2.5 kg` |
 
 ตรวจภายหลัง (ใครในทีมก็รันได้) — นับจำนวนแถวแต่ละตาราง:
 
@@ -214,7 +215,7 @@ union all select 'audit_logs', count(*) from audit_logs;
 | `categories` | เนื้อสัตว์และอาหารทะเล / ผักและเห็ด / ลูกชิ้นและของทานเล่น | `/menu`, `/order/[tableNumber]` |
 | `menu_items` (11) | สถานี fresh / grill / hot_kitchen (**ไม่มีเมนูเครื่องดื่ม** — ลูกค้าหยิบเครื่องดื่มเอง); **เกี๊ยวกุ้ง = `manual_off`** (หม้อทอดชำรุด), **ผักบุ้ง = `out_of_stock`**, **เนื้อวากิว = สั่งเพิ่ม 159 บาท** | `/menu`, `/stock-override`, หน้าลูกค้า (สถานะ "หมด"), `/kds` แยกสถานี |
 | `menu_item_options` | กลุ่ม "น้ำจิ้ม" (เนื้อวัวสไลซ์) และ "ระดับความเผ็ด" (หมูสามชั้น) | หน้าสั่งอาหาร, การ์ด KDS |
-| `ingredients` (12, หน่วย g หรือ ตัว/ลูก/ชิ้น สำหรับของที่หยิบเป็นชิ้น: กุ้งขาว, ลูกชิ้นหมู, เต้าหู้ปลา, เกี๊ยวกุ้ง) | **กุ้งขาว** 104 ตัว/เกณฑ์ 100 (หลัง seed_demo เหลือ 76 → ต่ำกว่าเกณฑ์), **ผักบุ้ง** 0 (หมด → เมนู out_of_stock), **ผงชาไทย** 3,000 (เครื่องดื่มบริการตนเอง: มีในสต็อกแต่ไม่มีเมนูให้สั่ง) | `/inventory` แจ้งเตือนสต็อกต่ำ |
+| `ingredients` (12, เก็บเป็น g · หน้าจอแสดง/กรอกเป็น kg · กุ้งขาว/ลูกชิ้นหมู/เต้าหู้ปลา/เกี๊ยวกุ้ง หยิบเป็นชิ้น มีน้ำหนักต่อชิ้น) | **กุ้งขาว** 2,600 g/เกณฑ์ 2,500 (หลัง seed_demo เหลือ 1,900 → ต่ำกว่าเกณฑ์), **ผักบุ้ง** 0 (หมด → เมนู out_of_stock), **ผงชาไทย** 3,000 (เครื่องดื่มบริการตนเอง: มีในสต็อกแต่ไม่มีเมนูให้สั่ง) | `/inventory` แจ้งเตือนสต็อกต่ำ |
 | `menu_ingredients`, `package_menu_items`, `usage_rates` | BOM ต่อจาน, เมนูในบุฟเฟต์ (ทุกเมนูยกเว้นวากิว), อัตราใช้ต่อหัว | `/menu` (สูตร BOM), ตัดสต็อกเมื่อ cooking |
 
 ### 6.2 ข้อมูลจำลอง (`seed_demo.sql`)

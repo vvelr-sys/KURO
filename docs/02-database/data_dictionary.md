@@ -185,7 +185,8 @@
 |---|---|---|---|---|
 | `menu_item_id` | UUID | NO | - | FK $\rightarrow$ `menu_items.id` ON DELETE CASCADE |
 | `ingredient_id` | UUID | NO | - | FK $\rightarrow$ `ingredients.id` |
-| `quantity_required`| NUMERIC(10,3)| NO | - | ปริมาณวัตถุดิบต่อ 1 จาน (CHECK `> 0`) |
+| `quantity_required`| NUMERIC(10,3)| NO | - | ปริมาณวัตถุดิบต่อ 1 จาน หน่วยเดียวกับวัตถุดิบ (กรัม) (CHECK `> 0`) — ถ้ามี `piece_count` ระบบคำนวณให้ = `piece_count × ingredients.grams_per_piece` |
+| `piece_count` | NUMERIC(10,3) | YES | - | จำนวนชิ้นต่อจาน สำหรับวัตถุดิบที่หยิบเป็นชิ้น (NULL = กรอกเป็นกรัม) (migration 034) |
 
 ---
 
@@ -327,6 +328,8 @@
 | `unit` | VARCHAR(20) | NO | - | หน่วยนับ เช่น `g`, `ml`, `piece` |
 | `current_stock` | NUMERIC(12,3) | NO | 0.000 | สต็อกคงเหลือจริง (CHECK `current_stock >= 0`) |
 | `minimum_threshold`| NUMERIC(12,3)| NO | 0.000 | จุดเตือนสต็อกใกล้หมด (Reorder Point) |
+| `piece_unit` | VARCHAR(20) | YES | - | หน่วยที่ครัวหยิบใส่จาน เช่น ตัว/ลูก/ชิ้น (NULL = ไม่ได้หยิบเป็นชิ้น · ใช้ได้เฉพาะ `unit = 'g'`) (migration 034) |
+| `grams_per_piece` | NUMERIC(10,3) | YES | - | น้ำหนักเฉลี่ยต่อ 1 ชิ้น (กรัม) — มีคู่กับ `piece_unit` เสมอ (migration 034) |
 | `image_url` | TEXT | YES | - | รูปวัตถุดิบ — URL ไฟล์ใน Storage bucket `menu-images/ingredients` · แสดงในหน้านับสต็อก (migration 026) |
 
 ### 6.2 `stock_movements` (สมุดบัญชีความเคลื่อนไหวสต็อก)

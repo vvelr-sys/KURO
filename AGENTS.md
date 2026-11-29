@@ -152,7 +152,8 @@ KURO/
         ├── 030_customer_order_status.sql            # หน้าสถานะอาหารลูกค้า: fn_customer_get_orders (ดึงซ้ำทุก 10 วินาที แทน Realtime)
         ├── 031_customer_service_requests.sql        # หน้าเรียกพนักงานลูกค้า: ปิด RLS anon บน service_requests + ฟังก์ชันแจ้ง/ดูคำขอ (กันกดซ้ำ)
         ├── 032_customer_queue_view.sql              # หน้าดูคิวลูกค้า: ปิด RLS anon บน queues (เบอร์โทรหลุด) + fn_customer_get_queue
-        └── 033_remove_order_limit.sql               # ตัดระบบจำกัดจำนวนสั่ง: ลบ menu_items.max_quantity_per_order
+        ├── 033_remove_order_limit.sql               # ตัดระบบจำกัดจำนวนสั่ง: ลบ menu_items.max_quantity_per_order
+        └── 034_ingredient_piece_weight.sql          # วัตถุดิบหยิบเป็นชิ้น: น้ำหนักต่อชิ้น + สูตร BOM กรอกเป็นชิ้น (trigger แปลงเป็นกรัม)
 ```
 
 ---
@@ -496,6 +497,7 @@ export const calcBuffetTotal = (session) =>
 | **ยอดคงเหลือแก้ตรงไม่ได้** (25 พ.ย. 2026) | หน้าวัตถุดิบแก้ได้แค่ชื่อ/หน่วย/จุดสั่งซื้อ · ยอดเปลี่ยนผ่านรับเข้า/ของเสีย/อนุมัติผลนับ/Admin ปรับฉุกเฉินเท่านั้น | ทุกการเปลี่ยนยอดมีแถวใน `stock_movements` · ปรับฉุกเฉินใช้ `fn_emergency_adjust_stock` + Audit `EMERGENCY_OVERRIDE` |
 | **รายงานยอดขาย** (25 พ.ย. 2026) | นับเฉพาะบิล `paid` ตามเวลาชำระ (เวลาไทย) · ช่วงเกิน 62 วันรวมเป็นรายเดือน · เมนูขายดีนับจานที่ไม่ถูกยกเลิก | Export = CSV (มี BOM เปิดด้วย Excel ได้) + พิมพ์/บันทึก PDF ผ่าน `PrintPortal` ไม่ลง package เพิ่ม |
 | **สิทธิ์ดู Audit Log** (25 พ.ย. 2026) | Admin เห็นทั้งหมด · Manager เห็นทั้งหมดยกเว้นรายการที่ Admin เป็นผู้ทำ | บังคับใน RLS (`fn_is_admin_profile`, migration 024) |
+| **หน่วยสต็อก** (26 พ.ย. 2026) | นับสต็อก / รับของเข้า / ของเสีย / ดูยอด เป็น **kg** สำหรับวัตถุดิบชั่งน้ำหนัก · ของที่ครัวหยิบใส่จานเป็นชิ้น (กุ้ง, ลูกชิ้น, เกี๊ยว, เต้าหู้ปลา) ตั้ง "1 ชิ้น ≈ X กรัม" แล้วสูตร BOM กรอกเป็นจำนวนชิ้น | ฐานข้อมูลเก็บกรัม (`unit = 'g'`) เหมือนเดิม — แปลง kg ↔ g ที่ Server Action (`toDisplayAmount` / `toStoredAmount` ใน `src/lib/stock.js`) · migration 034: `ingredients.piece_unit` + `grams_per_piece`, `menu_ingredients.piece_count` → trigger ตั้ง `quantity_required = piece_count × grams_per_piece` (trigger ตัดสต็อกเดิมไม่ต้องแก้) · น้ำหนักต่อชิ้นเป็นค่าประมาณ ส่วนที่คลาดถูกปรับตอนนับสต็อกเปิด/ปิดร้าน |
 | **จำกัดจำนวนสั่ง** (26 พ.ย. 2026) | **ตัดออกจากระบบ** — ลูกค้าสั่งได้ไม่จำกัดจำนวน (ผู้ใช้ตัดสินใจ) | migration 033 ลบคอลัมน์ `menu_items.max_quantity_per_order` ที่ 025 เคยเพิ่ม · หน้า `/menu` ไม่มีช่องนี้แล้ว |
 | **รูปเมนู** (25 พ.ย. 2026) | อัปโหลดจากหน้า `/menu` เข้า Supabase Storage bucket `menu-images` (JPG/PNG/WEBP ≤ 2 MB) | ทุกคนดูรูปได้ (ลูกค้าไม่ล็อกอิน) · อัปโหลด/ลบเฉพาะ Manager/Admin · เปลี่ยน/ลบรูปแล้วลบไฟล์เก่าให้เอง · แสดงที่หน้าเมนู, เปิด/ปิดเมนู, จอครัว |
 | **หมวดหมู่เมนู** (25 พ.ย. 2026) | Manager เพิ่ม/แก้/เรียง/ปิดหมวดได้ (เดิมเฉพาะ Admin) | policy `manager_manage_categories` (migration 025) · ไม่มีปุ่มลบหมวด ใช้ปิดแทน |

@@ -153,6 +153,41 @@ export function sortStockRows(rows) {
   });
 }
 
+// ─── หน่วยบนหน้าจอ ────────────────────────────────────────────────────────
+// ฐานข้อมูลเก็บวัตถุดิบที่ชั่งน้ำหนักเป็น "กรัม" (unit = 'g') — trigger ตัดสต็อก/สูตร BOM ใช้กรัมทั้งหมด
+// แต่หน้าจอนับสต็อก / รับของเข้า / ของเสีย / ดูยอด ให้คนกรอกและเห็นเป็น "กิโลกรัม" ตามตาชั่งจริง
+// แปลงที่ Server Action จุดเดียว (หน้าจอไม่ต้องรู้ว่าฐานข้อมูลเก็บกรัม)
+const GRAM_UNIT = 'g';
+const GRAMS_PER_KILOGRAM = 1000;
+
+/**
+ * หน่วยที่แสดงบนหน้าจอ: g → kg · หน่วยอื่น (ชิ้น, ขวด ฯลฯ) แสดงตามเดิม
+ * @param {string} storedUnit - หน่วยในฐานข้อมูล
+ */
+export function toDisplayUnit(storedUnit) {
+  return storedUnit === GRAM_UNIT ? 'kg' : storedUnit;
+}
+
+/**
+ * แปลงยอดจากฐานข้อมูลเป็นยอดบนหน้าจอ (กรัม → กิโลกรัม)
+ * @param {number|string|null} storedAmount
+ * @param {string} storedUnit
+ */
+export function toDisplayAmount(storedAmount, storedUnit) {
+  const amount = Number(storedAmount ?? 0);
+  return storedUnit === GRAM_UNIT ? roundStock(amount / GRAMS_PER_KILOGRAM) : amount;
+}
+
+/**
+ * แปลงยอดที่คนกรอกบนหน้าจอเป็นยอดที่เก็บในฐานข้อมูล (กิโลกรัม → กรัม)
+ * @param {number|string} displayAmount
+ * @param {string} storedUnit
+ */
+export function toStoredAmount(displayAmount, storedUnit) {
+  const amount = Number(displayAmount);
+  return storedUnit === GRAM_UNIT ? roundStock(amount * GRAMS_PER_KILOGRAM) : amount;
+}
+
 /**
  * แสดงตัวเลขสต็อกแบบไทย เช่น 2,400 หรือ 12.5
  * @param {number} value

@@ -25,8 +25,16 @@ const INPUT_CLASS =
 function IngredientFormModal({ ingredient, onSave, onClose }) {
   const isNew = !ingredient?.id;
   const [name, setName] = useState(ingredient?.name ?? '');
-  const [unit, setUnit] = useState(ingredient?.unit ?? 'g');
-  const [threshold, setThreshold] = useState(String(ingredient?.minimum_threshold ?? 0));
+  // ชั่งน้ำหนัก = เก็บในฐานข้อมูลเป็น g แต่กรอก/แสดงเป็น kg · ไม่ชั่ง = หน่วยอื่น เช่น ขวด แพ็ค
+  const [isWeighed, setIsWeighed] = useState((ingredient?.unit ?? 'g') === 'g');
+  const [otherUnit, setOtherUnit] = useState(ingredient?.unit && ingredient.unit !== 'g' ? ingredient.unit : '');
+  const [threshold, setThreshold] = useState(String(ingredient?.display_threshold ?? 0));
+  // ครัวหยิบใส่จานเป็นชิ้น (กุ้ง, ลูกชิ้น) → สูตร BOM กรอกเป็นชิ้น แปลงเป็นกรัมด้วยน้ำหนักเฉลี่ยต่อชิ้น
+  const [isPicked, setIsPicked] = useState(Boolean(ingredient?.piece_unit));
+  const [pieceUnit, setPieceUnit] = useState(ingredient?.piece_unit ?? 'ตัว');
+  const [gramsPerPiece, setGramsPerPiece] = useState(ingredient?.grams_per_piece ? String(Number(ingredient.grams_per_piece)) : '');
+  const unit = isWeighed ? 'g' : otherUnit;
+  const thresholdUnit = isWeighed ? 'kg' : otherUnit;
   // รูปช่วยให้ staff หยิบนับถูกตัว (migration 026)
   const imageUpload = useImageUpload({ initialUrl: ingredient?.image_url ?? null, folder: 'ingredients' });
   const [isSaving, setIsSaving] = useState(false);
@@ -36,7 +44,16 @@ function IngredientFormModal({ ingredient, onSave, onClose }) {
     event.preventDefault();
     setIsSaving(true);
     setFormError(null);
-    const result = await onSave({ id: ingredient?.id ?? null, name, unit, minimumThreshold: threshold, imageUrl: imageUpload.imageUrl });
+    const usePieces = isWeighed && isPicked;
+    const result = await onSave({
+      id: ingredient?.id ?? null,
+      name,
+      unit,
+      minimumThreshold: threshold,
+      imageUrl: imageUpload.imageUrl,
+      pieceUnit: usePieces ? pieceUnit : null,
+      gramsPerPiece: usePieces ? gramsPerPiece : null,
+    });
     setIsSaving(false);
     if (result.success) {
       imageUpload.markSaved();
@@ -86,22 +103,69 @@ function IngredientFormModal({ ingredient, onSave, onClose }) {
         </label>
         <div className="grid grid-cols-2 gap-3">
           <label className="flex flex-col gap-1.5">
-            <span className="font-semibold">หน่วยนับ</span>
-            <input className={INPUT_CLASS} value={unit} onChange={(e) => setUnit(e.target.value)} placeholder="g, ml, ชิ้น" />
+            <span className="font-semibold">นับสต็อกเป็น</span>
+            <select className={INPUT_CLASS} value={isWeighed ? 'weight' : 'other'} onChange={(e) => setIsWeighed(e.target.value === 'weight')}>
+              <option value="weight">น้ำหนัก (kg)</option>
+              <option value="other">หน่วยอื่น เช่น ขวด, แพ็ค</option>
+            </select>
           </label>
-          <label className="flex flex-col gap-1.5">
-            <span className="font-semibold">จุดสั่งซื้อ (Reorder Point)</span>
-            <input
-              className={cn(INPUT_CLASS, 'text-right tabular-nums')}
-              inputMode="decimal"
-              value={threshold}
-              onChange={(e) => setThreshold(e.target.value)}
-            />
-          </label>
+          {isWeighed ? (
+            <ThresholdField value={threshold} onChange={setThreshold} unit={thresholdUnit} />
+          ) : (
+            <label className="flex flex-col gap-1.5">
+              <span className="font-semibold">ชื่อหน่วย</span>
+              <input className={INPUT_CLASS} value={otherUnit} onChange={(e) => setOtherUnit(e.target.value)} placeholder="เช่น ขวด, แพ็ค" maxLength={20} />
+            </label>
+          )}
         </div>
+        {!isWeighed && <ThresholdField value={threshold} onChange={setThreshold} unit={thresholdUnit} />}
+
+        {/* หยิบใส่จานเป็นชิ้น — เฉพาะของที่ชั่งน้ำหนัก */}
+        {isWeighed && (
+          <div className="flex flex-col gap-3 rounded-2xl bg-surface p-4">
+            <label className="flex items-start gap-3">
+              <input type="checkbox" checked={isPicked} onChange={(e) => setIsPicked(e.target.checked)} className="mt-1 size-5 accent-primary" />
+              <span>
+                <span className="block font-semibold">ครัวหยิบใส่จานเป็นชิ้น</span>
+                <span className="block text-sm text-ink-muted">เช่น กุ้ง 4 ตัว/จาน — สูตรตัดสต็อกกรอกเป็นจำนวนชิ้น ระบบแปลงเป็นน้ำหนักให้</span>
+              </span>
+            </label>
+            {isPicked && (
+              <div className="grid grid-cols-2 gap-3">
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-sm font-semibold">หน่วยชิ้น</span>
+                  <input className={INPUT_CLASS} value={pieceUnit} onChange={(e) => setPieceUnit(e.target.value)} placeholder="ตัว, ลูก, ชิ้น" maxLength={20} />
+                </label>
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-sm font-semibold">1 {pieceUnit || 'ชิ้น'} หนักประมาณ (กรัม)</span>
+                  <input
+                    className={cn(INPUT_CLASS, 'text-right tabular-nums')}
+                    inputMode="decimal"
+                    value={gramsPerPiece}
+                    onChange={(e) => setGramsPerPiece(e.target.value)}
+                    placeholder="เช่น 25"
+                  />
+                </label>
+                <p className="col-span-2 text-xs text-ink-muted">
+                  วิธีหา: ชั่ง 1 kg แล้วนับว่าได้กี่{pieceUnit || 'ชิ้น'} เช่น ได้ 40 ตัว → 1000 ÷ 40 = 25 กรัม · ค่าประมาณก็พอ ส่วนที่คลาดจะถูกปรับตอนนับสต็อก
+                </p>
+              </div>
+            )}
+          </div>
+        )}
         <AlertMessage>{formError}</AlertMessage>
       </form>
     </Modal>
+  );
+}
+
+/** ช่องจุดสั่งซื้อ (หน่วยเดียวกับที่นับ — kg ถ้าชั่งน้ำหนัก) */
+function ThresholdField({ value, onChange, unit }) {
+  return (
+    <label className="flex flex-col gap-1.5">
+      <span className="font-semibold">จุดสั่งซื้อ{unit ? ` (${unit})` : ''}</span>
+      <input className={cn(INPUT_CLASS, 'text-right tabular-nums')} inputMode="decimal" value={value} onChange={(e) => onChange(e.target.value)} />
+    </label>
   );
 }
 
@@ -131,7 +195,7 @@ function EmergencyAdjustModal({ ingredient, onAdjust, onClose }) {
       onClose={onClose}
       isCloseDisabled={isSaving}
       title="ปรับยอดฉุกเฉิน (แอดมิน)"
-      description={`${ingredient.name} · ยอดในระบบ ${formatStockNumber(ingredient.current_stock)} ${ingredient.unit}`}
+      description={`${ingredient.name} · ยอดในระบบ ${formatStockNumber(ingredient.display_stock)} ${ingredient.display_unit}`}
       footer={
         <>
           <Button variant="secondary" className="flex-1" onClick={onClose} disabled={isSaving}>
@@ -148,7 +212,7 @@ function EmergencyAdjustModal({ ingredient, onAdjust, onClose }) {
           ใช้เฉพาะกรณีจำเป็นแทนผู้จัดการ — ปกติให้ปรับยอดผ่านการนับสต็อกและการอนุมัติ ทุกครั้งถูกบันทึกใน Audit Log
         </p>
         <label className="flex flex-col gap-1.5">
-          <span className="font-semibold">ยอดใหม่ ({ingredient.unit})</span>
+          <span className="font-semibold">ยอดใหม่ ({ingredient.display_unit})</span>
           <input
             className={cn(INPUT_CLASS, 'text-right tabular-nums')}
             inputMode="decimal"
@@ -295,6 +359,11 @@ export default function IngredientManager({ staffRole, loadAction, saveAction, a
                         <MenuImage src={row.display_image_url} className="size-10 rounded-xl" />
                         <span>
                           <span className="block font-semibold">{row.name}</span>
+                          {row.piece_unit && (
+                            <span className="block text-xs text-ink-muted">
+                              หยิบเป็น{row.piece_unit} · 1 {row.piece_unit} ≈ {formatStockNumber(Number(row.grams_per_piece))} g
+                            </span>
+                          )}
                           {row.image_from_menu && <span className="block text-xs text-ink-muted">รูปจากเมนู {row.image_from_menu}</span>}
                         </span>
                       </span>
@@ -318,9 +387,11 @@ export default function IngredientManager({ staffRole, loadAction, saveAction, a
                       )}
                     </td>
                     <td className="px-4 py-3 text-right font-bold tabular-nums">
-                      {formatStockNumber(row.current_stock)} <span className="text-xs font-normal text-ink-muted">{row.unit}</span>
+                      {formatStockNumber(row.display_stock)} <span className="text-xs font-normal text-ink-muted">{row.display_unit}</span>
                     </td>
-                    <td className="px-4 py-3 text-right tabular-nums text-ink-muted">{formatStockNumber(row.minimum_threshold)}</td>
+                    <td className="px-4 py-3 text-right tabular-nums text-ink-muted">
+                      {formatStockNumber(row.display_threshold)} <span className="text-xs">{row.display_unit}</span>
+                    </td>
                     <td className="px-4 py-3">
                       <span className={cn('rounded-full px-2.5 py-0.5 text-xs font-bold', status.className)}>{status.label}</span>
                     </td>

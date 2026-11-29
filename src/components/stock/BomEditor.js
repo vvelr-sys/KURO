@@ -4,8 +4,17 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus, Save, Search, Trash2 } from 'lucide-react';
 import { AlertMessage, Button } from '@/components/ui';
 import { useDebounce } from '@/hooks/useDebounce';
-import { formatStockNumber } from '@/lib/stock';
+import { formatStockNumber, toDisplayAmount, toDisplayUnit } from '@/lib/stock';
 import { cn } from '@/lib/utils';
+
+/**
+ * กรัมที่ใช้ต่อจานของแถวสูตร: วัตถุดิบที่หยิบเป็นชิ้น → ชิ้น × น้ำหนักต่อชิ้น · อื่นๆ → ค่าที่กรอก
+ * @param {{ grams_per_piece?: number|string|null }|undefined} ingredient
+ * @param {number} enteredAmount - จำนวนชิ้น หรือ กรัม ตามชนิดวัตถุดิบ
+ */
+function toGramsPerPlate(ingredient, enteredAmount) {
+  return ingredient?.grams_per_piece ? enteredAmount * Number(ingredient.grams_per_piece) : enteredAmount;
+}
 
 const AVAILABILITY_DISPLAY = {
   available: { label: 'พร้อมขาย', className: 'bg-emerald-100 text-emerald-800' },
@@ -15,6 +24,7 @@ const AVAILABILITY_DISPLAY = {
 
 /**
  * แท็บ "สูตรตัดสต็อก (BOM)" — เลือกเมนู แล้วกำหนดวัตถุดิบและปริมาณต่อ 1 จาน (FR-031)
+ * วัตถุดิบชั่งน้ำหนักกรอกเป็นกรัมต่อจาน · วัตถุดิบที่ครัวหยิบเป็นชิ้น (migration 034) กรอกเป็นจำนวนชิ้นต่อจาน
  * บันทึกแล้วฐานข้อมูลตรวจสถานะเมนูใหม่ให้เอง (FR-024: วัตถุดิบไม่พอ 1 จาน → หมด)
  *
  * @param {object} props
@@ -79,7 +89,7 @@ export default function BomEditor({ loadAction, saveAction }) {
         .join('|');
     const savedRows = bomRows
       .filter((row) => row.menu_item_id === selectedMenuId)
-      .map((row) => ({ ingredientId: row.ingredient_id, quantity: row.quantity_required }));
+      .map((row) => ({ ingredientId: row.ingredient_id, quantity: row.piece_count ?? row.quantity_required }));
     return toKey(savedRows) !== toKey(draftRows);
   }, [bomRows, draftRows, selectedMenuId]);
 
@@ -90,7 +100,12 @@ export default function BomEditor({ loadAction, saveAction }) {
     setDraftRows(
       bomRows
         .filter((row) => row.menu_item_id === menuId)
-        .map((row) => ({ key: row.ingredient_id, ingredientId: row.ingredient_id, quantity: String(row.quantity_required) }))
+        .map((row) => ({
+          key: row.ingredient_id,
+          ingredientId: row.ingredient_id,
+          // หยิบเป็นชิ้น → แสดงจำนวนชิ้นที่บันทึกไว้ · ชั่งน้ำหนัก → กรัม
+          quantity: String(Number(row.piece_count ?? row.quantity_required)),
+        }))
     );
   };
 
@@ -109,7 +124,7 @@ export default function BomEditor({ loadAction, saveAction }) {
         const ingredient = ingredientById.get(row.ingredientId);
         const quantity = Number(row.quantity);
         if (!ingredient || !(quantity > 0)) return null;
-        return Math.floor(Number(ingredient.current_stock) / quantity);
+        return Math.floor(Number(ingredient.current_stock) / toGramsPerPlate(ingredient, quantity));
       })
       .filter((count) => count !== null);
     return counts.length > 0 ? Math.min(...counts) : null;
@@ -122,7 +137,13 @@ export default function BomEditor({ loadAction, saveAction }) {
     setNotice(null);
     const result = await saveAction(
       selectedMenu.id,
-      draftRows.map((row) => ({ ingredientId: row.ingredientId, quantity: Number(row.quantity) }))
+      draftRows.map((row) => {
+        const ingredient = ingredientById.get(row.ingredientId);
+        const enteredAmount = Number(row.quantity);
+        return ingredient?.grams_per_piece
+          ? { ingredientId: row.ingredientId, quantity: toGramsPerPlate(ingredient, enteredAmount), pieceCount: enteredAmount }
+          : { ingredientId: row.ingredientId, quantity: enteredAmount, pieceCount: null };
+      })
     );
     if (result.success) {
       const refreshed = await loadAction();
@@ -241,8 +262,10 @@ export default function BomEditor({ loadAction, saveAction }) {
                   {draftRows.map((row) => {
                     const ingredient = ingredientById.get(row.ingredientId);
                     const quantity = Number(row.quantity);
+                    const isPieces = Boolean(ingredient?.grams_per_piece);
+                    const gramsPerPlate = toGramsPerPlate(ingredient, quantity);
                     // วัตถุดิบตัวนี้ตัวเดียวพอทำกี่จาน
-                    const portionsFromThis = ingredient && quantity > 0 ? Math.floor(Number(ingredient.current_stock) / quantity) : null;
+                    const portionsFromThis = ingredient && quantity > 0 ? Math.floor(Number(ingredient.current_stock) / gramsPerPlate) : null;
                     return (
                       <li
                         key={row.key}
@@ -257,26 +280,32 @@ export default function BomEditor({ loadAction, saveAction }) {
                           <option value="">— เลือกวัตถุดิบ —</option>
                           {ingredients.map((item) => (
                             <option key={item.id} value={item.id}>
-                              {item.name} ({item.unit})
+                              {item.name} ({item.piece_unit ?? item.unit})
                             </option>
                           ))}
                         </select>
-                        <label className="flex items-center gap-2">
-                          <input
-                            aria-label="ปริมาณต่อจาน"
-                            inputMode="decimal"
-                            value={row.quantity}
-                            onChange={(e) => updateDraftRow(row.key, 'quantity', e.target.value)}
-                            className="h-11 w-full min-w-0 rounded-xl border border-line bg-white px-3 text-right tabular-nums outline-none focus:border-primary"
-                            placeholder="0"
-                          />
-                          <span className="w-10 shrink-0 text-sm text-ink-muted">{ingredient?.unit ?? ''}</span>
-                        </label>
+                        <div className="flex flex-col gap-0.5">
+                          <label className="flex items-center gap-2">
+                            <input
+                              aria-label={isPieces ? `จำนวน${ingredient.piece_unit}ต่อจาน` : 'ปริมาณต่อจาน'}
+                              inputMode="decimal"
+                              value={row.quantity}
+                              onChange={(e) => updateDraftRow(row.key, 'quantity', e.target.value)}
+                              className="h-11 w-full min-w-0 rounded-xl border border-line bg-white px-3 text-right tabular-nums outline-none focus:border-primary"
+                              placeholder="0"
+                            />
+                            <span className="w-10 shrink-0 text-sm text-ink-muted">{isPieces ? ingredient.piece_unit : ingredient?.unit ?? ''}</span>
+                          </label>
+                          {/* หยิบเป็นชิ้น: บอกน้ำหนักที่จะตัดสต็อกจริง */}
+                          {isPieces && quantity > 0 && (
+                            <span className="pr-12 text-right text-xs text-ink-muted">≈ {formatStockNumber(gramsPerPlate)} g</span>
+                          )}
+                        </div>
                         <p className="text-right text-sm leading-tight tabular-nums">
                           {ingredient ? (
                             <>
                               <span className="block text-ink-muted">
-                                เหลือ {formatStockNumber(ingredient.current_stock)} {ingredient.unit}
+                                เหลือ {formatStockNumber(toDisplayAmount(ingredient.current_stock, ingredient.unit))} {toDisplayUnit(ingredient.unit)}
                               </span>
                               {portionsFromThis !== null && (
                                 <span className={cn('block font-semibold', portionsFromThis < 1 ? 'text-danger' : 'text-ink')}>
